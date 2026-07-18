@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Product Manager</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        body { background-color: #f8f9fa; font-family: 'Segoe UI', sans-serif; }
+        .card { border: none; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+        .btn-custom-primary { background-color: #0d6efd; color: white; border-radius: 6px; }
+        .btn-custom-secondary { background-color: #6c757d; color: white; border-radius: 6px; }
+        .table th { font-weight: 600; text-transform: uppercase; font-size: 0.75rem; color: #6c757d; letter-spacing: 0.5px; }
+        .action-btn { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; border: 1px solid #dee2e6; background: white; transition: 0.2s; }
+        .action-btn:hover { background-color: #f8f9fa; }
+        .action-btn.edit { color: #0d6efd; border-color: #0d6efd; }
+        .action-btn.delete { color: #dc3545; border-color: #dc3545; }
+    </style>
+</head>
+<body>
+    <div class="container py-5">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h1 class="fw-bold mb-1">Product Management</h1>
+                <p class="text-muted mb-0">Manage your inventory and pricing</p>
+            </div>
+            <a id="goToPOS" href="pos_screen.html" class="btn btn-outline-primary btn-sm px-3 py-2 fw-medium rounded-pill">
+                <i class="bi bi-cart3"></i> Go to POS
+            </a>
+        </div>
+
+        <div class="row">
+            <!-- Form Section -->
+            <div class="col-lg-4 mb-4">
+                <div class="card p-4 h-100">
+                    <h3 class="h5 fw-bold mb-3">Add / Edit Product</h3>
+                    <form id="productForm">
+                        <div class="mb-3">
+                            <label class="form-label small text-muted">Product Name</label>
+                            <input type="text" id="productName" class="form-control" placeholder="e.g. Coke Zero" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small text-muted">Category</label>
+                            <input type="text" id="category" class="form-control" placeholder="e.g. Drinks" required list="categorySuggestions">
+                            <datalist id="categorySuggestions"></datalist>
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
+                                <label class="form-label small text-muted">Cost ($)</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white">$</span>
+                                    <input type="number" id="productCost" step="0.01" min="0" class="form-control" placeholder="0.00">
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small text-muted">Price ($)</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white">$</span>
+                                    <input type="number" id="productPrice" step="0.01" min="0" class="form-control" placeholder="0.00" required>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mb-4">
+                            <label class="form-label small text-muted">Image URL (Optional)</label>
+                            <input type="text" id="imageUrl" class="form-control" placeholder="https://...">
+                        </div>
+                        <div class="d-flex justify-content-end gap-2">
+                            <button type="button" id="btnCancel" class="btn btn-custom-secondary btn-sm px-4">Cancel</button>
+                            <button type="submit" id="btnSave" class="btn btn-custom-primary btn-sm px-4">Save Product</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Table Section -->
+            <div class="col-lg-8">
+                <div class="card p-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h3 class="h5 fw-bold mb-0">Product List</h3>
+                        <span id="productBadge" class="badge bg-light text-dark border px-3 py-2 rounded-pill">0 Products</span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Product</th>
+                                    <th>Category</th>
+                                    <th>Cost</th>
+                                    <th>Price</th>
+                                    <th class="text-center">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="productTableBody"></tbody>
+                        </table>
+                        <div id="emptyState" class="text-center py-5 text-muted d-none">
+                            <i class="bi bi-inbox fs-1 d-block mb-2 opacity-50"></i>
+                            No products found. Add one to get started.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Logic ---
+        const form = document.getElementById("productForm");
+        const tableBody = document.getElementById("productTableBody");
+        const emptyState = document.getElementById("emptyState");
+        const badge = document.getElementById("productBadge");
+        const btnCancel = document.getElementById("btnCancel");
+        const btnSave = document.getElementById("btnSave");
+        const categoryList = document.getElementById("categorySuggestions");
+
+        const STORAGE_KEY = "products";
+
+        const getDefaultProducts = () => [
+            { id: 1, name: "Coca Cola", category: "Drinks", cost: "0.50", price: "1.50", image: "https://images.unsplash.com/photo-1622483767028-3f66f32aef97?w=100&auto=format&fit=crop&q=60" },
+            { id: 2, name: "Burger Deluxe", category: "Food", cost: "2.00", price: "6.50", image: "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=100&auto=format&fit=crop&q=60" },
+            { id: 3, name: "Chocolate Bar", category: "Snacks", cost: "0.80", price: "2.00", image: "https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=100&auto=format&fit=crop&q=60" }
+        ];
+
+        const loadProducts = () => {
+            const stored = localStorage.getItem(STORAGE_KEY);
+            if (!stored) {
+                const defaults = getDefaultProducts();
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(defaults));
+                return defaults;
+            }
+            try {
+                const parsed = JSON.parse(stored);
+                if (Array.isArray(parsed)) {
+                    return parsed;
+                }
+            } catch (error) {
+                console.warn("Invalid products data in localStorage, restoring default products.", error);
+            }
+            const defaults = getDefaultProducts();
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(defaults));
+            return defaults;
+        };
+
+        let products = loadProducts();
+        let editingIndex = -1;
+
+        function saveToLocal() {
+            const payload = JSON.stringify(products);
+            localStorage.setItem("products", payload);
+            try {
+                window.name = payload;
+            } catch (error) {
+                console.warn("Could not store products in window.name", error);
+            }
+            updateUI();
+        }
+
+        const goToPOS = document.getElementById("goToPOS");
+        if (goToPOS) {
+            goToPOS.addEventListener("click", () => {
+                saveToLocal();
+            });
+        }
+
+        function updateUI() {
+            tableBody.innerHTML = "";
+            badge.textContent = `${products.length} Product${products.length !== 1 ? 's' : ''}`;
+            
+            // Update Category Suggestions
+            const uniqueCats = [...new Set(products.map(p => p.category))];
+            categoryList.innerHTML = uniqueCats.map(c => `<option value="${c}">`).join('');
+
+            if (products.length === 0) {
+                emptyState.classList.remove("d-none");
+                return;
+            }
+            emptyState.classList.add("d-none");
+
+            products.forEach(p => {
+                const tr = document.createElement("tr");
+                tr.innerHTML = `
+                    <td class="text-muted small">#${String(p.id).padStart(3, '0')}</td>
+                    <td>
+                        <div class="d-flex align-items-center">
+                            <img src="${p.image || 'https://via.placeholder.com/40'}" class="rounded border me-2" width="40" height="40" style="object-fit:cover">
+                            <span class="fw-bold">${p.name}</span>
+                        </div>
+                    </td>
+                    <td><span class="badge bg-light text-dark border">${p.category}</span></td>
+                    <td class="text-muted">$${parseFloat(p.cost).toFixed(2)}</td>
+                    <td class="fw-bold">$${parseFloat(p.price).toFixed(2)}</td>
+                    <td class="text-center">
+                        <button class="action-btn edit me-1" onclick="editProduct(${p.id})" title="Edit"><i class="bi bi-pencil"></i></button>
+                        <button class="action-btn delete" onclick="deleteProduct(${p.id})" title="Delete"><i class="bi bi-trash"></i></button>
+                    </td>
+                `;
+                tableBody.appendChild(tr);
+            });
+        }
+
+        form.addEventListener("submit", (e) => {
+            e.preventDefault();
+            const newData = {
+                id: editingIndex === -1 ? (products.length ? Math.max(...products.map(p => p.id)) + 1 : 1) : products[editingIndex].id,
+                name: document.getElementById('productName').value,
+                category: document.getElementById('category').value,
+                cost: document.getElementById('productCost').value,
+                price: document.getElementById('productPrice').value,
+                image: document.getElementById('imageUrl').value
+            };
+
+            if (editingIndex === -1) {
+                products.push(newData);
+            } else {
+                products[editingIndex] = newData;
+                editingIndex = -1;
+                btnSave.textContent = "Save Product";
+                btnCancel.classList.remove("d-none");
+            }
+
+            form.reset();
+            saveToLocal();
+            Swal.fire({ icon: 'success', title: 'Saved!', timer: 1500, showConfirmButton: false });
+        });
+
+        window.deleteProduct = (id) => {
+            Swal.fire({
+                title: 'Are you sure?',
+                text: "You won't be able to revert this!",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#dc3545',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: 'Yes, delete it!'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    products = products.filter(p => p.id !== id);
+                    if (editingIndex !== -1 && products[editingIndex] && products[editingIndex].id === id) {
+                        form.reset();
+                        editingIndex = -1;
+                        btnSave.textContent = "Save Product";
+                    }
+                    saveToLocal();
+                    Swal.fire('Deleted!', 'The product has been deleted.', 'success');
+                }
+            });
+        };
+
+        window.editProduct = (id) => {
+            const index = products.findIndex(p => p.id === id);
+            if (index > -1) {
+                editingIndex = index;
+                const p = products[index];
+                document.getElementById('productName').value = p.name;
+                document.getElementById('category').value = p.category;
+                document.getElementById('productCost').value = p.cost;
+                document.getElementById('productPrice').value = p.price;
+                document.getElementById('imageUrl').value = p.image;
+                btnSave.textContent = "Update Product";
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        };
+
+        btnCancel.addEventListener("click", () => {
+            form.reset();
+            editingIndex = -1;
+            btnSave.textContent = "Save Product";
+        });
+
+        updateUI();
+    </script>
+</body>
+</html>

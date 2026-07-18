@@ -1,0 +1,525 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>POS System</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+</head>
+<body>
+    <div class="app">
+        <header class="header">
+            <div class="logo">
+                <div class="logo-icon"><i class="bi bi-shop"></i></div>
+                <div>
+                    <h2>POS System</h2>
+                    <small>Professional Sales</small>
+                </div>
+            </div>
+            <div class="search-box">
+                <i class="bi bi-search"></i>
+                <input id="searchProduct" type="text" placeholder="Search products..." autocomplete="off">
+            </div>
+            <div class="header-right">
+                <div class="cashier"><i class="bi bi-person-circle"></i> <span>Admin</span></div>
+                <div class="clock"><i class="bi bi-clock"></i> <span id="currentTime">--:--</span></div>
+                <a href="index.html" class="btn-admin" title="Back to Products"><i class="bi bi-arrow-left"></i></a>
+            </div>
+        </header>
+
+        <div class="content">
+            <aside class="sidebar">
+                <div class="sidebar-title">Categories</div>
+                <button class="category active" data-cat="All">All</button>
+                <div id="dynamic-categories"></div>
+            </aside>
+
+            <main class="products">
+                <div class="products-header">
+                    <div>
+                        <h2>Products</h2>
+                        <small>Select items for order</small>
+                    </div>
+                    <div class="products-header-right">
+                        <span class="product-count" id="displayedCount">0 Items</span>
+                        <button id="btnRefresh" class="btn-refresh" type="button">Refresh</button>
+                    </div>
+                </div>
+                <div id="load-note" class="load-note"></div>
+                <div id="debug-note" class="load-note"></div>
+                <div id="product-grid" class="product-grid"></div>
+            </main>
+
+            <aside class="checkout">
+                <div class="order-header">
+                    <div>
+                        <h3>Current Order</h3>
+                        <small id="order-id">#000001</small>
+                    </div>
+                    <span class="badge-count">0 Items</span>
+                </div>
+
+                <div id="cart-items" class="cart-items"></div>
+
+                <div class="payment-panel">
+                    <div class="summary">
+                        <div><span>Subtotal</span><strong id="subtotal">$0.00</strong></div>
+                        <div><span>Total</span><strong id="total">$0.00</strong></div>
+                    </div>
+
+                    <div class="grand-total">
+                        <small>Total (KHR)</small>
+                        <h1 id="totalKHR">0 ៛</h1>
+                    </div>
+
+                    <div class="received">
+                        <label for="receivedAmount">Amount Received ($)</label>
+                        <input id="receivedAmount" class="received-input" type="number" min="0" step="0.01" placeholder="0.00">
+                    </div>
+
+                    <div class="change-box">
+                        <span>Change</span>
+                        <div style="text-align:right" id="change-display">
+                            <strong>$0.00</strong><br><small>0 ៛</small>
+                        </div>
+                    </div>
+
+                    <div class="actions">
+                        <button class="btn-cancel" type="button">Cancel</button>
+                        <button class="btn-preview" type="button">Preview</button>
+                        <button class="btn-print" type="button">Print</button>
+                        <button class="btn-pay" type="button" disabled>PAY NOW</button>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <script>
+        const STORAGE_KEY = "products";
+        const KHR_RATE = 4100;
+
+        const productGrid = document.getElementById("product-grid");
+        const cartItems = document.getElementById("cart-items");
+        const badgeCount = document.querySelector(".badge-count");
+        const displayedCount = document.getElementById("displayedCount");
+        const receivedInput = document.getElementById("receivedAmount");
+        const changeDisplay = document.getElementById("change-display");
+        const dynamicCategories = document.getElementById("dynamic-categories");
+        const btnCancel = document.querySelector(".btn-cancel");
+        const btnPreview = document.querySelector(".btn-preview");
+        const btnPrint = document.querySelector(".btn-print");
+        const btnPay = document.querySelector(".btn-pay");
+        const btnRefresh = document.getElementById("btnRefresh");
+        const searchInput = document.getElementById("searchProduct");
+
+        let products = [];
+        let selectedProducts = [];
+        let activeCategory = "All";
+        let loadedFromSaved = false;
+
+        const formatCurrency = value => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
+
+        const getDefaultProducts = () => [
+            { id: 1, name: "Coca Cola", category: "Drinks", cost: 0.50, price: 1.50, image: "https://images.unsplash.com/photo-1622483767028-3f66f32aef97?w=100&auto=format&fit=crop&q=60" },
+            { id: 2, name: "Burger Deluxe", category: "Food", cost: 2.00, price: 6.50, image: "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=100&auto=format&fit=crop&q=60" },
+            { id: 3, name: "Chocolate Bar", category: "Snacks", cost: 0.80, price: 2.00, image: "https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=100&auto=format&fit=crop&q=60" }
+        ];
+
+        const loadProducts = () => {
+            const stored = localStorage.getItem(STORAGE_KEY);
+            if (stored) {
+                try {
+                    const parsed = JSON.parse(stored);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        products = parsed;
+                        loadedFromSaved = true;
+                        return;
+                    }
+                } catch (error) {
+                    console.warn("Invalid products data in localStorage:", error);
+                }
+            }
+
+            if (window.name) {
+                try {
+                    const parsedName = JSON.parse(window.name);
+                    if (Array.isArray(parsedName) && parsedName.length > 0) {
+                        products = parsedName;
+                        localStorage.setItem(STORAGE_KEY, JSON.stringify(products));
+                        window.name = "";
+                        loadedFromSaved = true;
+                        return;
+                    }
+                } catch (error) {
+                    console.warn("Invalid products data in window.name:", error);
+                }
+            }
+
+            loadedFromSaved = false;
+            products = getDefaultProducts();
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(products));
+        };
+
+        const setLoadNote = () => {
+            const note = document.getElementById("load-note");
+            if (!note) return;
+            note.textContent = loadedFromSaved
+                ? "Product data loaded from inventory manager."
+                : "No saved inventory found. Showing default demo products. Save products in Product Management first.";
+        };
+
+        const updateDebugNote = () => {
+            const debug = document.getElementById("debug-note");
+            if (!debug) return;
+            const stored = localStorage.getItem(STORAGE_KEY);
+            debug.textContent = `Saved products key=${STORAGE_KEY}; savedExists=${Boolean(stored)}; productCount=${products.length}; activeCategory=${activeCategory}`;
+        };
+
+        const refreshProducts = () => {
+            loadProducts();
+            renderCategories();
+            renderProducts();
+            setLoadNote();
+            updateDebugNote();
+        };
+
+        const autoRefreshOnFocus = () => {
+            window.addEventListener("focus", () => {
+                refreshProducts();
+            });
+        };
+
+        const updateClock = () => {
+            document.getElementById("currentTime").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        };
+
+        const generateOrderID = () => {
+            document.getElementById("order-id").textContent = `#${Math.floor(100000 + Math.random() * 900000)}`;
+        };
+
+        const getUniqueCategories = () => [...new Set(products.map(item => String(item.category || "Uncategorized").trim() || "Uncategorized"))].sort();
+
+        const renderCategories = () => {
+            dynamicCategories.innerHTML = "";
+
+            const allButton = document.querySelector("button[data-cat='All']");
+            if (allButton) {
+                allButton.onclick = () => {
+                    document.querySelectorAll(".category").forEach(btn => btn.classList.remove("active"));
+                    allButton.classList.add("active");
+                    activeCategory = "All";
+                    renderProducts();
+                };
+            }
+
+            getUniqueCategories().forEach(category => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "category";
+                button.dataset.cat = category;
+                button.textContent = category;
+                button.addEventListener("click", () => {
+                    document.querySelectorAll(".category").forEach(btn => btn.classList.remove("active"));
+                    button.classList.add("active");
+                    activeCategory = category;
+                    renderProducts();
+                });
+                dynamicCategories.appendChild(button);
+            });
+        };
+
+        const filterProducts = () => {
+            const searchTerm = searchInput.value.trim().toLowerCase();
+            return products.filter(product => {
+                const productCategory = String(product.category || "Uncategorized").toLowerCase();
+                const productName = String(product.name || "").toLowerCase();
+                const matchesCategory = activeCategory === "All" || productCategory === activeCategory.toLowerCase();
+                const matchesSearch = productName.includes(searchTerm);
+                return matchesCategory && matchesSearch;
+            });
+        };
+
+        const renderProducts = () => {
+            const filtered = filterProducts();
+            productGrid.innerHTML = "";
+            displayedCount.textContent = `${filtered.length} Item${filtered.length !== 1 ? "s" : ""}`;
+            if (!filtered.length) {
+                productGrid.innerHTML = `
+                    <div style="grid-column:1/-1;text-align:center;color:var(--text-secondary);margin-top:40px;font-size:1.1rem;">
+                        <i class="bi bi-inbox fs-1 d-block mb-2 opacity-50"></i>
+                        No products found.
+                        <br><small style="font-size:0.9rem">Try another search or add products in the product manager.</small>
+                    </div>`;
+                return;
+            }
+            filtered.forEach(product => {
+                const card = document.createElement("article");
+                card.className = "product-card";
+                card.addEventListener("click", () => addToCart(product.id));
+                const imageUrl = product.image && String(product.image).trim() ? product.image : "https://via.placeholder.com/100?text=No+Image";
+                const cardCategory = String(product.category || "Uncategorized");
+                const cardName = String(product.name || "Untitled Product");
+                const cardPrice = Number(product.price) || 0;
+                card.innerHTML = `
+                    <div class="product-image">
+                        <img src="${imageUrl}" alt="${cardName}" onerror="this.src='https://via.placeholder.com/100?text=No+Image'">
+                    </div>
+                    <div class="product-info">
+                        <div class="category-label">${cardCategory}</div>
+                        <div class="product-title">${cardName}</div>
+                        <div class="product-price">${formatCurrency(cardPrice)}</div>
+                    </div>`;
+                productGrid.appendChild(card);
+            });
+        };
+
+        const findCartItem = productId => selectedProducts.find(item => item.id === productId);
+
+        const addToCart = productId => {
+            const item = findCartItem(productId);
+            if (item) item.qty += 1;
+            else {
+                const product = products.find(p => p.id === productId);
+                if (!product) return;
+                selectedProducts.push({ ...product, qty: 1 });
+            }
+            renderSelectedItems();
+        };
+
+        const changeQty = (productId, delta) => {
+            const item = findCartItem(productId);
+            if (!item) return;
+            item.qty += delta;
+            if (item.qty <= 0) removeCartItem(productId);
+            else renderSelectedItems();
+        };
+
+        const removeCartItem = productId => {
+            const item = findCartItem(productId);
+            if (!item) return;
+            Swal.fire({
+                title: "Remove item?",
+                text: `Remove ${item.name} from the order?`,
+                icon: "warning",
+                showCancelButton: true,
+                confirmButtonColor: "#ef4444",
+                cancelButtonColor: "#50545f",
+                confirmButtonText: "Remove"
+            }).then(result => {
+                if (result.isConfirmed) {
+                    selectedProducts = selectedProducts.filter(p => p.id !== productId);
+                    renderSelectedItems();
+                }
+            });
+        };
+
+        const updateTotals = () => {
+            const subtotal = selectedProducts.reduce((sum, item) => sum + item.price * item.qty, 0);
+            const totalItems = selectedProducts.reduce((sum, item) => sum + item.qty, 0);
+            badgeCount.textContent = `${totalItems} Item${totalItems !== 1 ? "s" : ""}`;
+            document.getElementById("subtotal").textContent = formatCurrency(subtotal);
+            document.getElementById("total").textContent = formatCurrency(subtotal);
+            document.getElementById("totalKHR").textContent = `${Math.round(subtotal * KHR_RATE).toLocaleString()} ៛`;
+            const receivedValue = parseFloat(receivedInput.value) || 0;
+            if (!receivedInput.value.trim()) {
+                receivedInput.classList.remove("warning-light");
+                changeDisplay.innerHTML = `<strong>$0.00</strong><br><small>0 ៛</small>`;
+                btnPay.disabled = selectedProducts.length === 0;
+                return;
+            }
+            if (receivedValue < subtotal) {
+                receivedInput.classList.add("warning-light");
+                const shortage = subtotal - receivedValue;
+                changeDisplay.innerHTML = `<span style="color:#ef4444;font-weight:600;">Short -${formatCurrency(shortage)}</span><br><small style="color:#ef4444;">-${Math.round(shortage * KHR_RATE).toLocaleString()} ៛</small>`;
+                btnPay.disabled = true;
+            } else {
+                receivedInput.classList.remove("warning-light");
+                const changeUSD = receivedValue - subtotal;
+                changeDisplay.innerHTML = `<strong>${formatCurrency(changeUSD)}</strong><br><small>${Math.round(changeUSD * KHR_RATE).toLocaleString()} ៛</small>`;
+                btnPay.disabled = selectedProducts.length === 0;
+            }
+        };
+
+        const renderSelectedItems = () => {
+            cartItems.innerHTML = "";
+            if (!selectedProducts.length) {
+                cartItems.innerHTML = `<div class="empty-cart">No items in order. Select products to begin.</div>`;
+                updateTotals();
+                return;
+            }
+            selectedProducts.forEach(item => {
+                const card = document.createElement("div");
+                card.className = "cart-item";
+                const imageUrl = item.image && item.image.trim() ? item.image : "https://via.placeholder.com/100?text=No+Image";
+                card.innerHTML = `
+                    <img class="cart-thumb" src="${imageUrl}" alt="${item.name}" onerror="this.src='https://via.placeholder.com/100?text=No+Image'">
+                    <div style="min-width:0;flex-grow:1;">
+                        <div class="cart-name">${item.name}</div>
+                        <div class="cart-price">${formatCurrency(item.price)} × ${item.qty}</div>
+                        <div class="qty-control">
+                            <button class="qty-btn" type="button" data-id="${item.id}" data-delta="-1">-</button>
+                            <span class="qty-value">${item.qty}</span>
+                            <button class="qty-btn" type="button" data-id="${item.id}" data-delta="1">+</button>
+                        </div>
+                    </div>
+                    <div style="text-align:right;">
+                        <div class="item-total">${formatCurrency(item.price * item.qty)}</div>
+                        <button class="remove-btn" type="button" data-remove-id="${item.id}">Remove</button>
+                    </div>`;
+                cartItems.appendChild(card);
+            });
+            cartItems.querySelectorAll(".qty-btn").forEach(btn => {
+                btn.addEventListener("click", () => changeQty(Number(btn.dataset.id), Number(btn.dataset.delta)));
+            });
+            cartItems.querySelectorAll(".remove-btn").forEach(btn => {
+                btn.addEventListener("click", () => removeCartItem(Number(btn.dataset.removeId)));
+            });
+            updateTotals();
+        };
+
+        const resetOrder = () => {
+            selectedProducts = [];
+            receivedInput.value = "";
+            renderSelectedItems();
+            updateTotals();
+            generateOrderID();
+        };
+
+        const previewOrder = () => {
+            if (!selectedProducts.length) {
+                Swal.fire({ icon: "info", title: "No items selected", text: "Add products to the order before previewing." });
+                return;
+            }
+            const subtotal = selectedProducts.reduce((sum, item) => sum + item.price * item.qty, 0);
+            const itemsHtml = selectedProducts.map(item => `<p style="margin:0;padding:4px 0;display:flex;justify-content:space-between;"><span>${item.name} × ${item.qty}</span><strong>${formatCurrency(item.price * item.qty)}</strong></p>`).join("");
+            Swal.fire({
+                title: "Order Preview",
+                html: `${itemsHtml}<hr><p style="display:flex;justify-content:space-between;margin:0"><strong>Subtotal</strong><strong>${formatCurrency(subtotal)}</strong></p>`,
+                width: 520,
+                confirmButtonText: "Close"
+            });
+        };
+
+        const getReceiptHtml = () => {
+            const now = new Date();
+            const orderId = document.getElementById("order-id").textContent;
+            const subtotal = selectedProducts.reduce((sum, item) => sum + item.price * item.qty, 0);
+            const receivedValue = parseFloat(receivedInput.value) || 0;
+            const change = Math.max(0, receivedValue - subtotal);
+            const itemsHtml = selectedProducts.map(item => `
+                <tr>
+                    <td>${item.name}</td>
+                    <td>${item.qty}</td>
+                    <td>${formatCurrency(item.price)}</td>
+                    <td>${formatCurrency(item.price * item.qty)}</td>
+                </tr>
+            `).join("");
+            return `
+                <html>
+                <head>
+                    <title>Receipt</title>
+                    <style>
+                        body { font-family: Arial, sans-serif; color: #222; margin: 20px; }
+                        .receipt { max-width: 400px; margin: auto; }
+                        h1 { font-size: 22px; margin-bottom: 0; }
+                        .meta, .totals { margin-top: 14px; }
+                        .meta div, .totals div { display: flex; justify-content: space-between; margin-bottom: 6px; }
+                        table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+                        th, td { padding: 8px 6px; border-bottom: 1px solid #ddd; text-align: left; }
+                        th { text-transform: uppercase; font-size: 12px; color: #666; }
+                        .text-right { text-align: right; }
+                        .footer { margin-top: 20px; text-align: center; font-size: 12px; color: #555; }
+                    </style>
+                </head>
+                <body>
+                    <div class="receipt">
+                        <h1>Receipt</h1>
+                        <div class="meta">
+                            <div><span>POS System</span><span>${now.toLocaleDateString()}</span></div>
+                            <div><span>Time</span><span>${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>
+                            <div><span>Order</span><span>${orderId}</span></div>
+                        </div>
+                        <table>
+                            <thead>
+                                <tr><th>Item</th><th>Qty</th><th>Price</th><th class="text-right">Total</th></tr>
+                            </thead>
+                            <tbody>${itemsHtml}</tbody>
+                        </table>
+                        <div class="totals">
+                            <div><span>Subtotal</span><strong>${formatCurrency(subtotal)}</strong></div>
+                            <div><span>Received</span><strong>${formatCurrency(receivedValue)}</strong></div>
+                            <div><span>Change</span><strong>${formatCurrency(change)}</strong></div>
+                        </div>
+                        <div class="footer">Thank you for your purchase!</div>
+                    </div>
+                </body>
+                </html>
+            `;
+        };
+
+        const printReceipt = () => {
+            if (!selectedProducts.length) {
+                Swal.fire({ icon: "info", title: "No items selected", text: "Add products to the order before printing a receipt." });
+                return;
+            }
+            const receiptWindow = window.open("", "receipt");
+            receiptWindow.document.open();
+            receiptWindow.document.write(getReceiptHtml());
+            receiptWindow.document.close();
+            receiptWindow.focus();
+            receiptWindow.print();
+        };
+
+        const handlePayment = () => {
+            const subtotal = selectedProducts.reduce((sum, item) => sum + item.price * item.qty, 0);
+            const receivedValue = parseFloat(receivedInput.value) || 0;
+            if (!selectedProducts.length) {
+                Swal.fire({ icon: "warning", title: "Empty order", text: "Please add at least one product." });
+                return;
+            }
+            if (receivedValue < subtotal) {
+                Swal.fire({ icon: "error", title: "Insufficient amount", text: "Received amount must cover the total." });
+                return;
+            }
+            Swal.fire({ icon: "success", title: "Payment complete", text: `Change ${formatCurrency(receivedValue - subtotal)} has been calculated.` });
+            resetOrder();
+        };
+
+        const init = () => {
+            loadProducts();
+            renderCategories();
+            renderProducts();
+            setLoadNote();
+            updateDebugNote();
+            renderSelectedItems();
+            updateClock();
+            generateOrderID();
+            setInterval(updateClock, 1000);
+            searchInput.addEventListener("input", renderProducts);
+            receivedInput.addEventListener("input", updateTotals);
+            btnCancel.addEventListener("click", resetOrder);
+            btnPreview.addEventListener("click", previewOrder);
+            btnPrint.addEventListener("click", printReceipt);
+            btnPay.addEventListener("click", handlePayment);
+            if (btnRefresh) btnRefresh.addEventListener("click", refreshProducts);
+            window.addEventListener("storage", event => {
+                if (event.key === STORAGE_KEY) {
+                    refreshProducts();
+                }
+            });
+            autoRefreshOnFocus();
+        };
+
+        if (document.readyState !== "loading") {
+            init();
+        } else {
+            document.addEventListener("DOMContentLoaded", init);
+        }
+    </script>
+</body>
+</html>
